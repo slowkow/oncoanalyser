@@ -50,7 +50,7 @@ process GATK4_MARKDUPLICATES {
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
-        gatk4: \$(echo \$(gatk --version 2>&1) | sed 's/^.*(GATK) v//; s/ .*\$//')
+        \$(gatk --version 2>&1 | sed -n -e 's/^.*(GATK) v\\([^ ]*\\).*\$/gatk4: \\1/p' -e 's/^markdups-rs \\([^ ]*\\).*\$/markdups-rs: \\1/p' | head -n 1)
     END_VERSIONS
     """
 

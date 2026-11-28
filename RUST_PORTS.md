@@ -32,8 +32,8 @@ nextflow run slowkow/oncoanalyser -r rust-ports \
 
 | Profile | Effect |
 |---|---|
-| `rust_ports` | SAGE, REDUX, ESVEE, AMBER, COBALT, BamTools, TEAL, LILAC, CIDER, PAVE, PURPLE (with its plots), LINX (LINX_SOMATIC, LINX_GERMLINE, LINX_VISUALISER), SIGS, Virus Interpreter, PEACH, CHORD, NEO (NEO_FINDER, NEO_SCORER), CUPPA, qsee, ORANGE and ISOFOX (ISOFOX_QUANTIFICATION, NEO_ANNOTATE_FUSIONS) all run as Rust ports |
-| `rust_sage`, `rust_redux`, `rust_esvee`, `rust_amber`, `rust_cobalt`, `rust_bamtools`, `rust_teal`, `rust_lilac`, `rust_cider`, `rust_pave`, `rust_purple`, `rust_linx`, `rust_sigs`, `rust_virusinterpreter`, `rust_peach`, `rust_chord`, `rust_neo`, `rust_cuppa`, `rust_qsee`, `rust_orange`, `rust_isofox` | one tool as a Rust port, the others in Java; combine as needed |
+| `rust_ports` | SAGE, REDUX, ESVEE, AMBER, COBALT, BamTools, TEAL, LILAC, CIDER, PAVE, PURPLE (with its plots), LINX (LINX_SOMATIC, LINX_GERMLINE, LINX_VISUALISER), SIGS, Virus Interpreter, PEACH, CHORD, NEO (NEO_FINDER, NEO_SCORER), CUPPA, qsee, ORANGE, ISOFOX (ISOFOX_QUANTIFICATION, NEO_ANNOTATE_FUSIONS) and GATK's MarkDuplicates (GATK4_MARKDUPLICATES, the STAR RNA route) all run as Rust ports |
+| `rust_sage`, `rust_redux`, `rust_esvee`, `rust_amber`, `rust_cobalt`, `rust_bamtools`, `rust_teal`, `rust_lilac`, `rust_cider`, `rust_pave`, `rust_purple`, `rust_linx`, `rust_sigs`, `rust_virusinterpreter`, `rust_peach`, `rust_chord`, `rust_neo`, `rust_cuppa`, `rust_qsee`, `rust_orange`, `rust_isofox`, `rust_markdups` | one tool as a Rust port, the others in Java; combine as needed |
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -108,6 +108,15 @@ scorer reads.
 The ISOFOX port (`isofox-rs`, profiles `rust_isofox` and `rust_ports`) reproduces both versions: the profile passes
 `-isofox_version 2.0.1` with `star` and `-isofox_version 2.1` with `bwa-mem3`. Each mode was byte-identical to its jar
 on a tumor RNA slice and synthetic cases; on the slice 12-19 s and 1.6-1.9 GB against 150-300 s and 6.1-6.2 GB.
+
+With `star`, GATK4_MARKDUPLICATES runs GATK 4.6.1.0's MarkDuplicates (Picard 3.3.0) on the sorted STAR BAM. Its port
+(`markdups-rs`, profiles `rust_markdups` and `rust_ports`) is the image's `gatk` command, which takes GATK's command
+line and runs only MarkDuplicates; the profile adds `--threads <cpus>` and asks 8 GB (GATK was given 80% of the
+task's memory and peaked at 59 GB on a 74 M read-pair tumor RNA). With `--rust_java_compat` its records, metrics and
+index equal GATK's (checked on a tumor RNA slice, public DNA slices and synthetic cases); by default it corrects
+Picard's faults (hmftools `markdups-rs/REPORT.md`, MD1-MD7), of which MD1 (optical-duplicate coordinates that wrap
+at 32,767 on patterned flowcells) changes a few duplicate choices. On the slice: 5 s and 0.3 GB against 20.6 s and
+2.6 GB. versions.yml then says `markdups-rs: <version>` in place of `gatk4: 4.6.1.0`.
 
 ## Resources
 
