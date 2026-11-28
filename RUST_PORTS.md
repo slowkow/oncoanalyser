@@ -116,7 +116,10 @@ task's memory and peaked at 59 GB on a 74 M read-pair tumor RNA). With `--rust_j
 index equal GATK's (checked on a tumor RNA slice, public DNA slices and synthetic cases); by default it corrects
 Picard's faults (hmftools `markdups-rs/REPORT.md`, MD1-MD7), of which MD1 (optical-duplicate coordinates that wrap
 at 32,767 on patterned flowcells) changes a few duplicate choices. On the slice: 5 s and 0.3 GB against 20.6 s and
-2.6 GB. versions.yml then says `markdups-rs: <version>` in place of `gatk4: 4.6.1.0`.
+2.6 GB. On the whole tumor RNA (2026-11-28, Java mode, 16 CPUs): records and metrics identical to GATK's, ISOFOX,
+CIDER and CUPPA on its BAM byte-identical; 4 min 45 s and 1.7 GB against GATK's 15 min 19 s and 59.4 GB ($0.09 on
+n2-standard-16 against $0.98: batch configs that size alignment with `'.*ALIGN.*'` also catch this step, so name it
+`'.*:READ_ALIGNMENT_RNA:GATK4_MARKDUPLICATES'`). versions.yml then says `markdups-rs: <version>` in place of `gatk4: 4.6.1.0`.
 
 ## Resources
 
@@ -640,7 +643,31 @@ Two more reruns (2026-11-27) completed the native drawing:
   unchanged. $0.02.
 
 With these, an HG008 run under `rust_ports` draws every PURPLE, LINX and ORANGE figure without R, Perl, Circos or
-Java. CUPPA's and qsee's R plots are not drawn yet.
+Java. Since rerun 17 (below) CUPPA's summary plot and qsee's report are drawn natively too.
+
+### The ports at upstream `883ab11bba` in the pipeline
+
+The first round of following upstream (hmftools `UPSTREAM.md`) moved SAGE, PAVE, PURPLE, LINX and qsee to Hartwig's
+master `883ab11bba`. **Rerun 17** (2026-11-28, hmftools 55ce55b212, `-profile rust_ports,rust_purple`, Java mode) ran
+them and every step after them on HG008, with alignment and the steps before SAGE from the cache (aligner bwa-mem3,
+not rerun). $0.33; SAGE somatic 17 min and 2.1 GB at 16 CPUs. Against rerun 16 (the ports at their start commits,
+SAGE from the first run in the default mode, PAVE as Hartwig's 2.0-beta.2 image):
+- **SAGE:** 346 k to 386 k somatic records, the new ones low-quality filtered records (`minAvgRawBaseQual`,
+  `minTumorQual`, `minTumorSupport`): upstream's scaled base-quality penalty raises the quality of low bases, so more
+  candidates are written. Passing 17,255 to 17,276 (34 gained, 30 of them `minTumorQual` before; 13 lost).
+- **PURPLE:** purity, ploidy and QC unchanged; TMB 3.772 to 3.775 per Mb; NF1's driver likelihood 0.795 to 0.804
+  (MEDIUM to HIGH); the new biallelic model gives KRAS G12V 0.010 for 0.037.
+- **LINX:** the same fusions and drivers; the breakend file gains 150 upstream rows of 95 genes, from upstream's 1 Mb
+  enhancer window applied to every gene near the breakend. That is Java mode; the default mode limits the window to
+  the enhancer partner genes (linx-rs LX6) and gains none of them.
+- **qsee:** the new exon coverage QC and a two-page report; the tumor gets a `LOW_COVERAGE_EXONS` WARN (0.43 of
+  exons, limit 0.1), from upstream's thresholds, made for about 100x.
+- **ORANGE:** CUPPA's summary plot now in the PDF. In Java mode no qsee page, as with Hartwig's tools (qsee writes its
+  report as `page_1`/`page_2`, ORANGE looks for `.qsee.vis.report.png`); **rerun 17b** ($0.01) ran qsee and ORANGE in
+  the default mode, where qsee also writes that name (qsee-rs QS17), and ORANGE's PDF gains its Quality Control page
+  (9 pages).
+- CUPPA's top class unchanged (likelihood 0.396 to 0.394); AMBER, COBALT, ESVEE, LILAC, CIDER, TEAL, PEACH, Virus
+  Interpreter and BamTools byte-identical.
 
 ### ISOFOX, BamTools, CIDER and CUPPA on RNA in the pipeline
 
@@ -656,6 +683,11 @@ A tumor RNA (74 M read pairs, STAR route) ran with `rust_ports` from the cached 
   Hartwig's CIDER 1.2 image and the 1.2 sources the port follows (also seen on HG008); the port writes the two extra
   IMGT columns of those sources.
 - **CUPPA** (RNA only): the features identical but for row order, the predictions within 1e-14 relative.
+
+**MarkDuplicates** (2026-11-28, hmftools 55ce55b212, `rust_ports` with `rust_markdups`, Java mode; $0.19 for the
+rerun): markdups-rs on the cached sorted BAM wrote the same records as GATK 4.6.1.0 (164.7 M, 99.3 M duplicates; the
+decoded BAM's MD5 equal) and the same metrics, in 4 min 45 s and 1.7 GB against 15 min 19 s and 59.4 GB. ISOFOX,
+CIDER, CUPPA and BamTools on its BAM are byte-identical to the same steps on GATK's (partition_stats: row order).
 
 ### A combined DNA and RNA run
 
