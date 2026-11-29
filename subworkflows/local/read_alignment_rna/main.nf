@@ -8,6 +8,7 @@ include { BWAMEM3_ALIGN_RNA    } from '../../../modules/local/bwa-mem3/mem/rna/m
 include { FASTP_SPLIT          } from '../../../modules/local/fastp/split/main'
 include { GATK4_MARKDUPLICATES } from '../../../modules/local/gatk4/markduplicates/main'
 include { SAMTOOLS_SORT        } from '../../../modules/nf-core/samtools/sort/main'
+include { SORT_MARKDUPLICATES  } from '../../../modules/local/markdups-rs/sortmarkduplicates/main'
 include { STAR_ALIGN           } from '../../../modules/local/star/align/main'
 include { TARS                 } from '../../../modules/local/tars/main'
 
@@ -30,6 +31,7 @@ workflow READ_ALIGNMENT_RNA {
     // Params
     max_fastq_records    // numeric: [optional]  max number of FASTQ records per split (bwa-mem3)
     rna_aligner          //  string: [mandatory] 'star' or 'bwa-mem3'
+    rna_sort_markdups_one_step // boolean: [mandatory] star: sort and mark duplicates in one step (markdups-rs)
 
     main:
     //
@@ -135,45 +137,75 @@ workflow READ_ALIGNMENT_RNA {
             genome_star_index,
         )
 
-        //
-        // MODULE: SAMtools sort
-        //
-        // Create process input channel
-        // channel: [ meta_sort, aln ]
-        ch_sort_inputs = channel.topic('star_align_bam')
-            .map { meta_star, aln ->
-                def meta_sort = meta_star + [prefix: meta_star.sample_id]
-                return [meta_sort, aln]
-            }
+        if (rna_sort_markdups_one_step) {
 
-        // Run process
-        SAMTOOLS_SORT(
-            ch_sort_inputs,
-        )
+            //
+            // MODULE: markdups-rs SortAndMarkDuplicates (NOTE(fork): samtools sort and MarkDuplicates in one step)
+            //
+            // Create process input channel, restoring original meta to source the RNA sample name
+            // channel: [ meta_markdups, aln ]
+            ch_sort_markdups_inputs = WorkflowOncoanalyser.restoreMeta(channel.topic('star_align_bam'), ch_inputs)
+                .map { meta, aln ->
 
-        //
-        // MODULE: GATK4 MarkDuplicates
-        //
-        // Create process input channel, restoring original meta to source the RNA sample name
-        // channel: [ meta_markdups, aln ]
-        ch_markdups_inputs = WorkflowOncoanalyser.restoreMeta(channel.topic('samtools_sort_bam'), ch_inputs)
-            .map { meta, aln ->
+                    def sample_id = Utils.getTumorRnaSampleName(meta)
 
-                def sample_id = Utils.getTumorRnaSampleName(meta)
+                    def meta_markdups = [
+                        key: meta.group_id,
+                        id: "${meta.group_id}_${sample_id}",
+                        sample_id: sample_id,
+                    ]
 
-                def meta_markdups = [
-                    key: meta.group_id,
-                    id: "${meta.group_id}_${sample_id}",
-                    sample_id: sample_id,
-                ]
+                    return [meta_markdups, aln]
+                }
 
-                return [meta_markdups, aln]
-            }
+            // Run process
+            SORT_MARKDUPLICATES(
+                ch_sort_markdups_inputs,
+            )
 
-        // Run process
-        GATK4_MARKDUPLICATES(
-            ch_markdups_inputs,
-        )
+        } else {
+
+            //
+            // MODULE: SAMtools sort
+            //
+            // Create process input channel
+            // channel: [ meta_sort, aln ]
+            ch_sort_inputs = channel.topic('star_align_bam')
+                .map { meta_star, aln ->
+                    def meta_sort = meta_star + [prefix: meta_star.sample_id]
+                    return [meta_sort, aln]
+                }
+
+            // Run process
+            SAMTOOLS_SORT(
+                ch_sort_inputs,
+            )
+
+            //
+            // MODULE: GATK4 MarkDuplicates
+            //
+            // Create process input channel, restoring original meta to source the RNA sample name
+            // channel: [ meta_markdups, aln ]
+            ch_markdups_inputs = WorkflowOncoanalyser.restoreMeta(channel.topic('samtools_sort_bam'), ch_inputs)
+                .map { meta, aln ->
+
+                    def sample_id = Utils.getTumorRnaSampleName(meta)
+
+                    def meta_markdups = [
+                        key: meta.group_id,
+                        id: "${meta.group_id}_${sample_id}",
+                        sample_id: sample_id,
+                    ]
+
+                    return [meta_markdups, aln]
+                }
+
+            // Run process
+            GATK4_MARKDUPLICATES(
+                ch_markdups_inputs,
+            )
+
+        }
 
         //
         // STEP: Handle outputs

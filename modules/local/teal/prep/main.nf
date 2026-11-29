@@ -60,8 +60,9 @@ process TEAL_PREP {
         ${log_level_arg} \\
         -output_dir teal_bam/
 
-    if [[ -e "${tumor_aln}" ]]; then samtools index teal_bam/${meta.tumor_id}.teal.telbam.bam; fi
-    if [[ -e "${normal_aln}" ]]; then samtools index teal_bam/${meta.normal_id}.teal.telbam.bam; fi
+    # NOTE(fork): the Rust port writes the index with the telbam (as samtools index would); Java TEAL does not
+    if [[ -e "${tumor_aln}" && ! -e teal_bam/${meta.tumor_id}.teal.telbam.bam.bai ]]; then samtools index teal_bam/${meta.tumor_id}.teal.telbam.bam; fi
+    if [[ -e "${normal_aln}" && ! -e teal_bam/${meta.normal_id}.teal.telbam.bam.bai ]]; then samtools index teal_bam/${meta.normal_id}.teal.telbam.bam; fi
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

@@ -158,6 +158,7 @@ workflow TARGETED {
             ref_data.genome_star_index,
             params.max_fastq_records,
             params.rna_aligner,
+            params.rna_sort_markdups_one_step.toString().toBoolean(),
         )
 
         ch_align_dna_tumor_out = ch_align_dna_tumor_out.mix(READ_ALIGNMENT_DNA.out.tumor)

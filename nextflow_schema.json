@@ -204,6 +204,12 @@
                     "help_text": "bwa-mem3 + TARS needs --ref_data_genome_fasta_rna, --ref_data_genome_bwamem2_index_rna and the contigs_mapping_rna and unmap_regions_rna resource files. With star, REDUX does not run on RNA and later steps read the MarkDuplicates BAM; FASTQs are not split (max_fastq_records) for STAR.",
                     "fa_icon": "fas fa-cog"
                 },
+                "rna_sort_markdups_one_step": {
+                    "type": "boolean",
+                    "description": "With --rna_aligner star, sort STAR's BAM and mark duplicates in one step (markdups-rs SortAndMarkDuplicates, in the Rust ports image) in place of samtools sort and GATK MarkDuplicates. The rust_markdups and rust_ports profiles turn it on.",
+                    "help_text": "The records equal samtools 1.21 sort followed by MarkDuplicates; the sorted intermediate BAM is not written. The @PG and metrics command line name SortAndMarkDuplicates and STAR's BAM. --rna_sort_markdups_one_step false keeps the two steps.",
+                    "fa_icon": "fas fa-cog"
+                },
                 "driver_gene_panel": {
                     "type": "string",
                     "description": "User defined driver gene panel used in panel resource creation, or for overriding the default file located in ref_data_hmf_data_path",
