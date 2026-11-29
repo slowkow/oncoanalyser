@@ -19,6 +19,7 @@ workflow QSEE_METRICS {
     // Reference data
     driver_gene_panel        // channel: [mandatory] /path/to/driver_gene_panel
     qsee_cohort_percentiles  // channel: [mandatory] /path/to/cohort_percentiles
+    qsee_threshold_overrides // channel: [optional]  /path/to/threshold_overrides ([] for qsee's defaults)
 
     // Params
     sequencing_platform      // string:  [mandatory] sequencing platform
@@ -88,6 +89,7 @@ workflow QSEE_METRICS {
         ch_qsee_inputs,
         driver_gene_panel,
         qsee_cohort_percentiles,
+        qsee_threshold_overrides,
         sequencing_platform,
         targeted_mode,
     )

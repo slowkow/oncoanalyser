@@ -527,6 +527,8 @@ workflow WGTS {
             ch_purple_out,
             driver_gene_panel,
             hmf_data.qsee_cohort_percentiles,
+            // NOTE(fork): QC thresholds for the sequencing depth; 'none' (or unset) keeps qsee's, made for ~100x tumors
+            params.qsee_threshold_overrides && params.qsee_threshold_overrides != 'none' ? file(params.qsee_threshold_overrides, checkIfExists: true) : [],
             params.sequencing_platform,
             false,  // targeted_mode
         )

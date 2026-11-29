@@ -18,6 +18,7 @@ process QSEE {
         path(purple_dir)
     path driver_gene_panel
     path cohort_percentiles
+    path threshold_overrides  // NOTE(fork): optional ([]): QC thresholds for the sequencing depth (--qsee_threshold_overrides)
     val sequencing_platform
     val targeted_mode
 
@@ -45,6 +46,8 @@ process QSEE {
 
     def targeted_mode_arg = targeted_mode ? '-targeted_mode' : ''
 
+    def threshold_overrides_arg = threshold_overrides ? "-threshold_overrides_file ${threshold_overrides}" : ''
+
     def cohort_percentiles_arg = ''
     if(! targeted_mode && sequencing_platform.toLowerCase() == 'illumina') {
         cohort_percentiles_arg = "-cohort_percentiles_file ${cohort_percentiles}"
@@ -68,6 +71,7 @@ process QSEE {
         -sequencing_type ${sequencing_platform.toUpperCase()} \\
         -driver_gene_panel ${driver_gene_panel} \\
         ${cohort_percentiles_arg} \\
+        ${threshold_overrides_arg} \\
         ${targeted_mode_arg} \\
         -allow_missing_input \\
         ${log_level_arg} \\

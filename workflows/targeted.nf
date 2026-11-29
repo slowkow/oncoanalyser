@@ -529,6 +529,7 @@ workflow TARGETED {
             ch_purple_out,
             driver_gene_panel,
             hmf_data.qsee_cohort_percentiles,
+            [],  // NOTE(fork): threshold overrides are for whole genomes; targeted mode keeps qsee's targeted thresholds
             params.sequencing_platform,
             true,  // targeted_mode
         )
