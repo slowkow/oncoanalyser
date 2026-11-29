@@ -32,8 +32,9 @@ nextflow run slowkow/oncoanalyser -r rust-ports \
 
 | Profile | Effect |
 |---|---|
-| `rust_ports` | SAGE, REDUX, ESVEE, AMBER, COBALT, BamTools, TEAL, LILAC, CIDER, PAVE, PURPLE (with its plots), LINX (LINX_SOMATIC, LINX_GERMLINE, LINX_VISUALISER), SIGS, Virus Interpreter, PEACH, CHORD, NEO (NEO_FINDER, NEO_SCORER), CUPPA, qsee, ORANGE, ISOFOX (ISOFOX_QUANTIFICATION, NEO_ANNOTATE_FUSIONS) and GATK's MarkDuplicates (GATK4_MARKDUPLICATES, the STAR RNA route) all run as Rust ports |
+| `rust_ports` | SAGE, REDUX, ESVEE, AMBER, COBALT, BamTools, TEAL, LILAC, CIDER, PAVE, PURPLE (with its plots), LINX (LINX_SOMATIC, LINX_GERMLINE, LINX_VISUALISER), SIGS, Virus Interpreter, PEACH, CHORD, NEO (NEO_FINDER, NEO_SCORER), CUPPA, qsee, ORANGE, ISOFOX (ISOFOX_QUANTIFICATION, NEO_ANNOTATE_FUSIONS) and GATK's MarkDuplicates (GATK4_MARKDUPLICATES, the STAR RNA route) all run as Rust ports, and the DNA alignment's sort is bamsort-rs (`rust_bamsort`) |
 | `rust_sage`, `rust_redux`, `rust_esvee`, `rust_amber`, `rust_cobalt`, `rust_bamtools`, `rust_teal`, `rust_lilac`, `rust_cider`, `rust_pave`, `rust_purple`, `rust_linx`, `rust_sigs`, `rust_virusinterpreter`, `rust_peach`, `rust_chord`, `rust_neo`, `rust_cuppa`, `rust_qsee`, `rust_orange`, `rust_isofox`, `rust_markdups` | one tool as a Rust port, the others in Java; combine as needed |
+| `rust_bamsort` | DNA alignment as `bwa-mem3 mem --bam=0 ... \| bamsort-rs` (bwa-mem3 0.18.0) in place of `bwa-mem3 ... \| sambamba view \| sambamba sort` (bwa-mem3 0.15.0); section "DNA alignment through bamsort-rs" |
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -42,6 +43,8 @@ nextflow run slowkow/oncoanalyser -r rust-ports \
 | `--rust_java_compat` | `false` | reproduce the Java tools' output exactly, including the faults the ports correct by default |
 | `--rust_low_base_qual_threshold` | not set (26) | SAGE and ESVEE: bases at or below this quality are low quality |
 | `--rust_high_base_qual_threshold` | not set (30) | SAGE and ESVEE: Illumina bases at or above this quality are high quality |
+| `--rust_align_container` | `hmftools-rust-align:dev` | the DNA alignment image of `rust_bamsort` (bwa-mem3 and bamsort-rs; hmftools `rust-docker/align.Dockerfile`, built with `rust-docker/cloud-build-align.sh`) |
+| `--bwamem3_sorter` | `sambamba` (`bamsort-rs` under `rust_bamsort` and `rust_ports`) | the DNA alignment's sort |
 | `--publish_alignments` | `true` | `false` leaves REDUX's BAMs and side files (`alignments/`) out of the output folder: for a rerun whose REDUX tasks come from the `-resume` cache (the pipeline publishes through its `output` block, so a process `publishDir` setting does not stop it) |
 
 Give `--rust_ports_bin` and `--rust_java_compat` on the command line or in a `-params-file`: they are
@@ -784,6 +787,103 @@ ports follow (see Versions). Each was checked against Java of its own version on
   port 1.6. The SAGE 5.1-beta.3 image differs from that commit by about 30,000 records genome-wide;
   among them, it writes no record for an in-frame deletion in a driver gene that SAGE 5.1, SAGE 4.2 and
   the port all call PASS.
+
+### DNA alignment through bamsort-rs
+
+Upstream's alignment task pipes bwa-mem3's SAM text through `sambamba view` (SAM to BAM) and `sambamba sort`. On
+one whole-genome lane that task took 680 s where bwa-mem3 alone took 324 s: `sambamba view` parses the text on one
+core and holds bwa-mem3 back, and the sort's merge adds about two minutes at the end (hmftools `bamsort-rs/REPORT.md`).
+Under `rust_bamsort` (part of `rust_ports`), bwa-mem3 writes uncompressed BAM (`--bam=0`), and **bamsort-rs** sorts
+it in memory while bwa-mem3 runs, then writes the sorted BAM and its index. The task runs in the alignment image
+(`--rust_align_container`): bioconda's bwa-mem3 **0.18.0** and a static bamsort-rs, no sambamba. bamsort-rs keeps
+sorted runs in memory up to the task's memory less 28 GB and puts the rest in the task folder.
+
+bwa-mem3 0.15.1 to 0.18.0 change no default output (their release notes), and bioconda's builds since 0.15.1 are
+compiled with `-O3` and full LTO (0.15.0's with `-O2`). On one lane, on one 64-vCPU machine (n2-highcpu-64, 64 GB):
+
+| | bwa-mem3 0.15.0 | bwa-mem3 0.18.0 |
+|---|---|---|
+| bwa-mem3 alone (`--bam=0 > /dev/null`) | 382 s, 384 s | 286 s, 283 s |
+| `bwa-mem3 --bam=0 \| bamsort-rs` | 483 s | 379 s |
+
+The two sorted BAMs hold the same 182.5 million records in the same order. bwa-mem3 peaked at 19.3 GB and
+bamsort-rs at 18.3 GB, so the task fits a 64 GB machine, which costs 26% less per hour than n2-standard-64.
+
+**The whole HG008 pair from FASTQ** (2026-11-29; `rust_ports,rust_purple,rust_bamsort`; every step after the
+alignment on the same images and options as HG008 rerun 18, so that the differences come from the alignment):
+
+| | first run (2026-11-26): bwa-mem3 0.15.0 \| sambamba | this run: bwa-mem3 0.18.0 \| bamsort-rs |
+|---|---|---|
+| Alignment task, per lane (task time) | 13.2-16.6 min, 61 GB | 5.3-9.4 min, 38-44 GB |
+| Alignment, 12 lanes (n2-standard-64, five at a time) | 53 min, 3.4 VM hours, $11.09 | 34 min, 2.0 VM hours, $6.56 |
+| Whole run | 2 h 33 min, $14.28 (several steps still Java) | 2 h 21 min, $9.20 |
+
+This run's alignment tasks still ran on n2-standard-64 (the private Batch config's `withName: '.*ALIGN.*'` matches
+the fully qualified process name, which outranks a later `withName: 'BWAMEM3_ALIGN_DNA'`). On n2-highcpu-64 the
+same 2.0 VM hours would cost about $4.90, and the run about $7.55. The longest step is now REDUX on the tumor (59
+min, then about 20 minutes to move its 109 GB BAM into the bucket); see the next section.
+
+Results against rerun 18:
+- **Lane BAMs:** every record of all 12 lanes is the same as in the first run's sambamba BAMs (integer tags
+  compared by value). 2-3.5% of the positions hold reads that start at the same place and strand in another order:
+  bamsort-rs keeps bwa-mem3's order, and sambamba's order among such reads depends on its memory limit.
+- **REDUX:** REDUX chooses among such tied reads in input order (redux-rs R41), so a few duplicate groups resolve
+  differently: 33,959 of 578 million positions (0.006%) hold different records in the normal's REDUX BAM and
+  118,434 of 1,259 million (0.009%) in the tumor's, and the normal's duplicate count differs by 1 read of 79 million
+  (BamTools). The tumor's BamTools summary is identical.
+  `bqr.tsv` counts move by a few in some rows (recalibrated qualities by at most 0.06); the jitter and
+  microsatellite tables are identical.
+- **Calls:** PURPLE purity, ploidy and QC are identical; the same 10,849 PASS somatic small variants, 841 PASS
+  germline variants and 381 PASS structural variant breakends; the same somatic and germline drivers (copy numbers in the 4th decimal) and the
+  same 24 LINX fusions (their VCF ids renumbered); copy-number segments move by at most 0.0007. SAGE has one more PASS
+  somatic indel before PURPLE (one that rerun 18 filtered as germline); ESVEE's germline set shares 30,818 of
+  30,823 and 30,820 breakends. COBALT's read depths are identical in all 3.1 million windows (GC ratios within
+  0.018); AMBER, LILAC, CHORD, CUPPA, SIGS, PEACH and Virus Interpreter outputs are byte-identical.
+
+So bamsort-rs gives upstream's records; the remaining differences come from the order of tied reads, which
+sambamba leaves to its memory setting and bamsort-rs fixes to the aligner's order. `--bwamem3_sorter sambamba`
+keeps upstream's route.
+
+### Reading and writing on Google Batch
+
+Measured on a Batch VM (n2-standard-16; Batch's image has gcsfuse 3.13.0), on a 109 GB BAM:
+
+| | 1 reader | 4 readers | 8 readers | 16 readers |
+|---|---|---|---|---|
+| bucket mount with the file cache (this fork's Batch setting) | 156 MB/s | 583 MB/s | 1,140 MB/s | 1,746 MB/s |
+| bucket mount with `--enable-buffered-read` (no file cache) | 490-690 MB/s | about 1,040 MB/s | 1,446 MB/s | 1,712 MB/s |
+
+| | rate |
+|---|---|
+| `gcloud storage cp` from the bucket (several streams) | 870-1,020 MB/s |
+| local SSD, 2 x 375 GB: write / read | 819 / 1,500 MB/s |
+| the default task disk (pd-balanced, 375 GB): write / read | 257 / 257 MB/s |
+| copying a task output into the bucket through the mount (how Nextflow moves outputs) | 91-124 MB/s |
+
+Each open file gets one stream of about 150 MB/s; streams add up to about 1.7 GB/s on this machine. gcsfuse turns
+buffered reads off whenever the file cache is on, and the file cache is what makes the reference genome's random
+reads fast (ESVEE's assembly 47 min without it, 2.5 min with it), so a tool that reads one big file front to back
+gets 150 MB/s unless it reads ahead with several handles itself, as teal-rs does. Writing is slower: Nextflow moves
+each output file into the bucket with one stream.
+
+What this costs in the pipeline now:
+- STAR (RNA) writes its BAM uncompressed (61 GB for 74 million read pairs): STAR's task took 32.8 minutes for 14.1
+  minutes of STAR, and the sort-and-mark step spends about 7 minutes reading the file back.
+- Each lane BAM (11-15 GB) takes about 2 minutes to move after a 5-9 minute alignment.
+- REDUX on the HG008 tumor reads 241 GB and writes 204 GB on the default disk (257 MB/s) at a quarter of its CPUs,
+  then takes about 20 minutes to move its 109 GB BAM.
+
+Ways to cut it, roughly in order of what they save: run steps that hand over a big file in one task, connected by a
+pipe (done for bwa-mem3 and the sort; STAR into the one-step sort and mark would remove the 61 GB file); write any
+file another task must read compressed (STAR's `--outBAMcompression 0` makes it four times larger than level 1);
+give I/O-bound tasks a local SSD (the `disk` directive with `type: 'local-ssd'`, in multiples of 375 GB, mounted at
+`/tmp`; three times the default disk's rate, and cheaper per GB); read big files with several handles; and write outputs straight into the work folder
+(no scratch) or upload them with several streams.
+
+On AWS Batch, Nextflow copies each input from S3 to the instance's disk before the task starts and copies the
+outputs back after it, with the AWS CLI's multi-part transfers (fast). There the instance's disk is the limit (an
+EBS gp3 volume gives 125 MB/s unless more is provisioned; instance types with local NVMe disks are much faster),
+and every task that reads a sample's REDUX BAM first downloads all of it.
 
 ## Checking the wiring
 
