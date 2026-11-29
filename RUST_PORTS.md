@@ -242,15 +242,18 @@ same on HG008.
   ported on 2026-11-27, have run inside the pipeline on HG008 too (section "TEAL, LILAC and CIDER in the
   pipeline").
 - CUPPA and qsee have run inside the pipeline on HG008 (section "CUPPA and qsee in the pipeline"). CUPPA's
-  numbers differ from the Linux pipeline's pycuppa in the last digits; neither draws its plot without R.
+  numbers differ from the Linux pipeline's pycuppa in the last digits. Both draw their plots natively (since
+  rerun 17), so no step of `rust_ports` needs R.
 - ORANGE (JSON and PDF) and LINX's visualiser have run inside the pipeline on HG008 (sections "ORANGE in the
   pipeline" and "LINX's visualiser and ORANGE's PDF in the pipeline").
 - SIGS, Virus Interpreter, PEACH, CHORD and NEO have run inside the pipeline on HG008 (sections "SIGS,
   Virus Interpreter, PEACH and CHORD in the pipeline" and "NEO in the pipeline").
 - LINX, PAVE and PURPLE have run inside the pipeline on HG008 (sections "LINX in the pipeline" and
   "PAVE and PURPLE in the pipeline"). PURPLE draws its plots natively since 2026-11-27 and is part of
-  `rust_ports` (section "PURPLE's plots and ORANGE in the pipeline").
-  LINX_VISUALISER keeps the Java image and reads the port's visualiser files.
+  `rust_ports` (section "PURPLE's plots and ORANGE in the pipeline"). LINX_VISUALISER runs as the port too
+  (section "LINX's visualiser and ORANGE's PDF in the pipeline").
+- The RNA route still sorts STAR's output with samtools before markdups-rs; the port's one-step
+  `SortAndMarkDuplicates` mode, which would save that step, is not wired into the pipeline yet.
 - TEAL's prep took 7.5 minutes on Google Batch against Java's 13.8 (HG008), after reading each BAM
   ahead with several handles; before that it was slower than Java (15.5 minutes).
 
