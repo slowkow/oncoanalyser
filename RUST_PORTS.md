@@ -80,7 +80,7 @@ chooses the route:
 
 | `--rna_aligner` | Steps | Needs |
 |---|---|---|
-| `star` (default) | STAR, samtools sort, Picard MarkDuplicates, as nf-core/oncoanalyser's `dev` branch does; REDUX does not run on RNA | `--ref_data_genome_star_index`, a folder or `.tar.gz`; set for `GRCh37_hmf` and `GRCh38_hmf` to Hartwig's published STAR 2.7.3a indexes. The pipeline does not build one |
+| `star` (default) | STAR, samtools sort, Picard MarkDuplicates, as nf-core/oncoanalyser's `dev` branch does (under `rust_ports` or `rust_markdups` the sort and MarkDuplicates are one step, below); REDUX does not run on RNA | `--ref_data_genome_star_index`, a folder or `.tar.gz`; set for `GRCh37_hmf` and `GRCh38_hmf` to Hartwig's published STAR 2.7.3a indexes. The pipeline does not build one |
 | `bwa-mem3` | bwa-mem3, TARS, REDUX (the route before this option) | the RNA reference data above |
 
 With `star`, the MarkDuplicates folder (`<sample>.md.bam`, `.md.bam.bai`, `.md.metrics`) takes the place of the RNA
@@ -88,7 +88,8 @@ REDUX folder: Isofox, BamTools, SAGE append, LILAC, CIDER and NEO read `<sample>
 `<group>/alignments/<sample>/` (left out with `--publish_alignments false`, as the REDUX BAMs are), and STAR's
 `Log.final.out` in `<group>/star/<sample>.Log.final.out`. STAR aligns all lanes of a sample in one task, so
 `max_fastq_records` does not split RNA FASTQs. STAR asks for `process_high` (12 CPUs, 64 GB), samtools sort and
-MarkDuplicates for `process_medium` (6 CPUs, 36 GB). A later run cannot start from the published `md.bam` (the
+MarkDuplicates for `process_medium` (6 CPUs, 36 GB); the one-step SORT_MARKDUPLICATES for `process_medium` CPUs and,
+under the profile, 16 GB. A later run cannot start from the published `md.bam` (the
 samplesheet's REDUX inputs need REDUX's TSVs), so give RNA as FASTQ.
 
 ISOFOX follows the route too: with `star` the ISOFOX steps (ISOFOX_QUANTIFICATION, NEO_ANNOTATE_FUSIONS) run upstream's
@@ -252,8 +253,11 @@ same on HG008.
   "PAVE and PURPLE in the pipeline"). PURPLE draws its plots natively since 2026-11-27 and is part of
   `rust_ports` (section "PURPLE's plots and ORANGE in the pipeline"). LINX_VISUALISER runs as the port too
   (section "LINX's visualiser and ORANGE's PDF in the pipeline").
-- The RNA route still sorts STAR's output with samtools before markdups-rs; the port's one-step
-  `SortAndMarkDuplicates` mode, which would save that step, is not wired into the pipeline yet.
+- The one-step sort and mark reads STAR's uncompressed BAM (61 GB for a 74 M read-pair RNA) through the bucket
+  mount at about 150 MB/s; reading it with several handles at once (as teal-rs does) or a compressed STAR BAM would
+  shorten the step.
+- Nextflow 26 passes `--flag false` from the command line as the string `false`; the fork's own flags are read with
+  `toString().toBoolean()`, upstream's (such as `--redux_umi_enabled`) are not. Give booleans in a params file.
 - TEAL's prep took 7.5 minutes on Google Batch against Java's 13.8 (HG008), after reading each BAM
   ahead with several handles; before that it was slower than Java (15.5 minutes).
 
@@ -672,6 +676,13 @@ SAGE from the first run in the default mode, PAVE as Hartwig's 2.0-beta.2 image)
 - CUPPA's top class unchanged (likelihood 0.396 to 0.394); AMBER, COBALT, ESVEE, LILAC, CIDER, TEAL, PEACH, Virus
   Interpreter and BamTools byte-identical.
 
+**Rerun 18** (2026-11-29, hmftools c10e574917, fork 0f1c7e41, $0.15) ran TEAL with the telbam index written by the
+port (TEAL_PREP then skips `samtools index`), and qsee with the fork's threshold overrides for ~30x genomes
+(`assets/qsee/`). TEAL: every file byte-identical to rerun 17b's, the two `.bai` included (the port's index equals
+the one samtools made); the prep took 8 min 26 s and 1.5 GB. qsee: the tumor's `COVERAGE_ABOVE_60` WARN and
+`LOW_COVERAGE_EXONS` WARN (0.43 of exons below 0.1 VAF detectability; with the override's 0.3, 0.0021) are gone;
+nothing else changed. ORANGE's JSON is the same but for its date.
+
 ### ISOFOX, BamTools, CIDER and CUPPA on RNA in the pipeline
 
 A tumor RNA (74 M read pairs, STAR route) ran with `rust_ports` from the cached alignment (2026-11-27, hmftools
@@ -691,6 +702,18 @@ A tumor RNA (74 M read pairs, STAR route) ran with `rust_ports` from the cached 
 rerun): markdups-rs on the cached sorted BAM wrote the same records as GATK 4.6.1.0 (164.7 M, 99.3 M duplicates; the
 decoded BAM's MD5 equal) and the same metrics, in 4 min 45 s and 1.7 GB against 15 min 19 s and 59.4 GB. ISOFOX,
 CIDER, CUPPA and BamTools on its BAM are byte-identical to the same steps on GATK's (partition_stats: row order).
+
+**One-step sort and mark** (2026-11-29, hmftools c10e574917, fork 0f1c7e41, `rust_ports`, Java mode; $0.25 for the
+rerun): SORT_MARKDUPLICATES (`markdups-rs SortAndMarkDuplicates`) on STAR's cached BAM in place of samtools sort and
+MarkDuplicates, n2-standard-16 with 60 GB requested (36 GB of records held, one sorted run written to the work
+directory). Its md.bam has the same records as the two-step md.bam (samtools view MD5 equal, 164.7 M records) and the
+same header but for the @PG lines (no samtools line; MarkDuplicates' CL names SortAndMarkDuplicates and STAR's BAM);
+ISOFOX, CIDER, CUPPA and BamTools on it are byte-identical to the two-step run's, but for `cider.bam`'s @PG lines and
+BamTools' partition_stats (timing column, row order). Time: 12 min 9 s at 1.5 cores and 36.6 GB peak (sort 410 s,
+the two passes 160 s each), against 7 min 31 s for samtools sort (on 64 vCPUs) plus 4 min 45 s for MarkDuplicates:
+about the same wall time in one task on one 16-vCPU machine. The sort is bound by reading STAR's 61 GB uncompressed
+BAM through the bucket mount (about 150 MB/s, the rate samtools sort read it at too); `--rna_sort_markdups_one_step
+false` keeps the two steps.
 
 ### A combined DNA and RNA run
 
@@ -773,7 +796,8 @@ nextflow run <path to this repo> -profile test_stub,rust_ports -stub \
     --input <path to this repo>/tests/rust_ports/fastq.stub.csv --outdir out
 ```
 
-It runs bwa-mem3 for the two DNA samples, STAR, samtools sort and MarkDuplicates for the RNA sample (with
+It runs bwa-mem3 for the two DNA samples, STAR and the one-step sort and mark for the RNA sample (samtools sort and
+MarkDuplicates with `--rna_sort_markdups_one_step false` or without the Rust profile; with
 `--rna_aligner bwa-mem3`: bwa-mem3, TARS and REDUX), no fastp, and every later step.
 
 To check that `--rust_ports_bin` takes these steps out of their containers, run REDUX, SAGE and ESVEE
