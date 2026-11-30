@@ -45,6 +45,9 @@ nextflow run slowkow/oncoanalyser -r rust-ports \
 | `--rust_high_base_qual_threshold` | not set (30) | SAGE and ESVEE: Illumina bases at or above this quality are high quality |
 | `--rust_align_container` | `hmftools-rust-align:dev` | the DNA alignment image of `rust_bamsort` (bwa-mem3 and bamsort-rs; hmftools `rust-docker/align.Dockerfile`, built with `rust-docker/cloud-build-align.sh`) |
 | `--bwamem3_sorter` | `sambamba` (`bamsort-rs` under `rust_bamsort` and `rust_ports`) | the DNA alignment's sort |
+| `--rna_star_markdups_pipe` | `false` (`true` under `rust_markdups` and `rust_ports`) | with the one-step sort and mark: STAR piped into it in one task (STAR_ALIGN_MARKDUPS), so STAR's uncompressed BAM is never written |
+| `--rust_rna_align_container` | `hmftools-rust-rna-align:dev` | the image of STAR_ALIGN_MARKDUPS (STAR as STAR_ALIGN's image has it, and markdups-rs; hmftools `rust-docker/rna-align.Dockerfile`, built with `rust-docker/cloud-build-rna-align.sh`) |
+| `--rust_redux_local_dir` | not set | REDUX: a local folder for copies of its input BAMs and for its temporary files (`-input_copy_dir`, `-tmp_dir`), for a work folder on a bucket mount (section "Reading and writing on Google Batch") |
 | `--publish_alignments` | `true` | `false` leaves REDUX's BAMs and side files (`alignments/`) out of the output folder: for a rerun whose REDUX tasks come from the `-resume` cache (the pipeline publishes through its `output` block, so a process `publishDir` setting does not stop it) |
 
 Give `--rust_ports_bin` and `--rust_java_compat` on the command line or in a `-params-file`: they are
@@ -83,7 +86,7 @@ chooses the route:
 
 | `--rna_aligner` | Steps | Needs |
 |---|---|---|
-| `star` (default) | STAR, samtools sort, Picard MarkDuplicates, as nf-core/oncoanalyser's `dev` branch does (under `rust_ports` or `rust_markdups` the sort and MarkDuplicates are one step, below); REDUX does not run on RNA | `--ref_data_genome_star_index`, a folder or `.tar.gz`; set for `GRCh37_hmf` and `GRCh38_hmf` to Hartwig's published STAR 2.7.3a indexes. The pipeline does not build one |
+| `star` (default) | STAR, samtools sort, Picard MarkDuplicates, as nf-core/oncoanalyser's `dev` branch does (under `rust_ports` or `rust_markdups` the sort and MarkDuplicates are one step, with STAR piped into it in the same task, below); REDUX does not run on RNA | `--ref_data_genome_star_index`, a folder or `.tar.gz`; set for `GRCh37_hmf` and `GRCh38_hmf` to Hartwig's published STAR 2.7.3a indexes. The pipeline does not build one |
 | `bwa-mem3` | bwa-mem3, TARS, REDUX (the route before this option) | the RNA reference data above |
 
 With `star`, the MarkDuplicates folder (`<sample>.md.bam`, `.md.bam.bai`, `.md.metrics`) takes the place of the RNA
@@ -718,6 +721,18 @@ about the same wall time in one task on one 16-vCPU machine. The sort is bound b
 BAM through the bucket mount (about 150 MB/s, the rate samtools sort read it at too); `--rna_sort_markdups_one_step
 false` keeps the two steps.
 
+**STAR piped into the one-step sort and mark** (2026-11-30, hmftools cabb947123, fork d4fc1bec, `rust_ports`, Java
+mode; $1.03 for the rerun): STAR_ALIGN_MARKDUPS (`STAR ... --outStd BAM_Unsorted | markdups-rs SortAndMarkDuplicates
+--INPUT /dev/stdin --INPUT_NAME Aligned.out.bam`, the RNA alignment image) in place of STAR_ALIGN and
+SORT_MARKDUPLICATES, on n2-standard-64 as STAR had: 18.3 min, 0.30 VM hours and $0.95, against 32.8 + 14.2 min,
+0.77 VM hours and $1.96, peak 115 GB (STAR and markdups-rs's records together). Through the pipe markdups-rs writes
+the same files as from STAR's file (the earlier run's STAR BAM piped in: BAM and index byte-identical, metrics but
+for their start time). STAR itself ran again, and its unsorted order changes from run to run with 64 threads: the
+md.bam holds the same records in another order in 1.8 of 19.9 million coordinate groups, and 209 groups have the
+duplicate flag on other reads; metrics identical but the start time; ISOFOX 25 of 39,501 genes one fragment
+apart, transcript data, summary and passing fusions identical; CIDER, CUPPA and BamTools coverage identical; STAR's
+@PG line records `--outStd BAM_Unsorted`. `--rna_star_markdups_pipe false` keeps the two tasks.
+
 ### A combined DNA and RNA run
 
 The private whole-genome pair with a tumor RNA of the same person (somalier: relatedness 0.97-0.99, IBS0 0 between
@@ -866,19 +881,34 @@ reads fast (ESVEE's assembly 47 min without it, 2.5 min with it), so a tool that
 gets 150 MB/s unless it reads ahead with several handles itself, as teal-rs does. Writing is slower: Nextflow moves
 each output file into the bucket with one stream.
 
-What this costs in the pipeline now:
-- STAR (RNA) writes its BAM uncompressed (61 GB for 74 million read pairs): STAR's task took 32.8 minutes for 14.1
-  minutes of STAR, and the sort-and-mark step spends about 7 minutes reading the file back.
-- Each lane BAM (11-15 GB) takes about 2 minutes to move after a 5-9 minute alignment.
-- REDUX on the HG008 tumor reads 241 GB and writes 204 GB on the default disk (257 MB/s) at a quarter of its CPUs,
-  then takes about 20 minutes to move its 109 GB BAM.
+What this cost the pipeline, and what was changed (2026-11-29/30):
+- **REDUX** on the HG008 tumor took 59 minutes at a quarter of its CPUs, then about 20 to move its 109 GB BAM. The
+  cause was the file cache: gcsfuse downloads a whole file into it on a random read when the file fits, and the
+  lane BAMs (9.7-13 GB) fit the 12 GB cache one at a time, so each of REDUX's reads into another lane fetched that
+  lane whole again (about 1.4 TB from the bucket for 104 GB of input). Test runs of that task (hmftools redux-rs
+  REPORT, section 8): lanes local, 22 minutes, CPU-bound; lanes streamed with the cache kept to the reference
+  files, 43 minutes. Now the Batch setting caches only the reference files (`--file-cache-include-regex=refs/`),
+  REDUX runs on a local SSD and copies its inputs there first with several readers per file
+  (`--rust_redux_local_dir`, 104.5 GB in 139 s). In the pipeline (HG008, 2026-11-30, alignments from the cache) the
+  tumor's REDUX task took 43 minutes (21 of REDUX) against 80, the normal's 17 against 33, and the steps after
+  alignment 67 minutes and about $1.90 against 104 minutes and $2.64. All 236 output files are identical but for dates,
+  timings and the `@HD` version ESVEE's prep BAMs copy from the newer REDUX image.
+- **STAR (RNA)** wrote its BAM uncompressed (61 GB for 74 million read pairs): its task took 32.8 minutes for 14.1
+  minutes of STAR, and the sort and mark spent about 7 minutes reading the file back. Now STAR is piped into the
+  sort and mark in one task (section "ISOFOX, BamTools, CIDER and CUPPA on RNA in the pipeline"): 18 minutes and
+  $0.95 against 47 minutes and $1.96.
+- **Writing.** A task's output goes into the bucket at 90-146 MB/s whichever way was tried (gcsfuse with its
+  default or larger write blocks, `gcloud storage cp` with composite uploads): REDUX's 109 GB BAM still takes about
+  20 minutes to move, and each lane BAM (11-15 GB) about 2. Writing the BAM straight into the work folder while
+  REDUX runs (`-tmp_dir`, tested outside Nextflow) finished the task in 34 minutes instead of 43, with a
+  byte-identical BAM; in the pipeline that needs `scratch false`, and with it Nextflow on Google Batch stages
+  `.command.run` into the work folder as a link to itself, so this is not used.
+- **Not limited by reading:** TEAL's prep with 16 read-ahead handles per BAM took as long as with its default 4.
 
-Ways to cut it, roughly in order of what they save: run steps that hand over a big file in one task, connected by a
-pipe (done for bwa-mem3 and the sort; STAR into the one-step sort and mark would remove the 61 GB file); write any
-file another task must read compressed (STAR's `--outBAMcompression 0` makes it four times larger than level 1);
-give I/O-bound tasks a local SSD (the `disk` directive with `type: 'local-ssd'`, in multiples of 375 GB, mounted at
-`/tmp`; three times the default disk's rate, and cheaper per GB); read big files with several handles; and write outputs straight into the work folder
-(no scratch) or upload them with several streams.
+In general: hand big files between steps through a pipe inside one task where the steps allow it; keep the file
+cache to files that fit it many times over; give tasks that read their inputs at random a local SSD (the `disk`
+directive with `type: 'local-ssd'`, in multiples of 375 GB, mounted at `/tmp` and given to the container; three
+times the default disk's rate, and cheaper per GB) and local copies of their inputs.
 
 On AWS Batch, Nextflow copies each input from S3 to the instance's disk before the task starts and copies the
 outputs back after it, with the AWS CLI's multi-part transfers (fast). There the instance's disk is the limit (an
@@ -896,8 +926,9 @@ nextflow run <path to this repo> -profile test_stub,rust_ports -stub \
     --input <path to this repo>/tests/rust_ports/fastq.stub.csv --outdir out
 ```
 
-It runs bwa-mem3 for the two DNA samples, STAR and the one-step sort and mark for the RNA sample (samtools sort and
-MarkDuplicates with `--rna_sort_markdups_one_step false` or without the Rust profile; with
+It runs bwa-mem3 for the two DNA samples, STAR piped into the one-step sort and mark for the RNA sample (STAR and the
+one step as two tasks with `--rna_star_markdups_pipe false`; samtools sort and MarkDuplicates with
+`--rna_sort_markdups_one_step false` or without the Rust profile; with
 `--rna_aligner bwa-mem3`: bwa-mem3, TARS and REDUX), no fastp, and every later step.
 
 To check that `--rust_ports_bin` takes these steps out of their containers, run REDUX, SAGE and ESVEE
