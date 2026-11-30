@@ -284,6 +284,12 @@
                     "description": "Image of STAR_ALIGN_MARKDUPS (--rna_star_markdups_pipe): STAR as STAR_ALIGN runs it and markdups-rs (hmftools rust-docker/rna-align.Dockerfile).",
                     "fa_icon": "fab fa-docker"
                 },
+                "rust_redux_local_dir": {
+                    "type": "string",
+                    "description": "REDUX (Rust port): a local folder for copies of the input BAMs and for the temporary files (-input_copy_dir, -tmp_dir), for a work folder on a bucket mount such as Google Batch's gcsfuse. Empty: neither.",
+                    "help_text": "The inputs are copied with several readers per file, which on a bucket mount is much faster than REDUX's random reads; the copies are removed at the end. The outputs do not change.",
+                    "fa_icon": "fas fa-folder-open"
+                },
                 "rust_ports_bin": {
                     "type": "string",
                     "format": "directory-path",
