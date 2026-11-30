@@ -92,10 +92,11 @@ process LINX_VISUALISER {
         -plot_out plots/reportable/ \\
         -data_out data/reportable/
 
-    # Create placeholders to force FusionFS to create parent plot directory on S3
-    if [[ \$(ls plots/ | wc -l) -eq 0 ]]; then
-        touch plots/.keep;
-    fi;
+    # Create placeholders so that plots/ (a declared output) reaches S3, which keeps no empty directories (FusionFS, or
+    # the AWS CLI on AWS Batch). With nothing to plot (no SVs and no copy number, as in a 2M read-pair smoke test) LINX
+    # still creates plots/all/ and plots/reportable/, both empty; the earlier check (plots/ itself empty) missed that case.
+    mkdir -p plots/
+    find plots/ -type d -empty -exec touch {}/.keep ';'
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
