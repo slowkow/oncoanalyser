@@ -911,9 +911,59 @@ directive with `type: 'local-ssd'`, in multiples of 375 GB, mounted at `/tmp` an
 times the default disk's rate, and cheaper per GB) and local copies of their inputs.
 
 On AWS Batch, Nextflow copies each input from S3 to the instance's disk before the task starts and copies the
-outputs back after it, with the AWS CLI's multi-part transfers (fast). There the instance's disk is the limit (an
-EBS gp3 volume gives 125 MB/s unless more is provisioned; instance types with local NVMe disks are much faster),
-and every task that reads a sample's REDUX BAM first downloads all of it.
+outputs back after it, with the AWS CLI's multi-part transfers; measured in the next section.
+
+### AWS Batch: the HG008 pair
+
+The HG008 pair from FASTQ on AWS Batch (2026-11-30), set up to compare one to one with the Google run above: the
+same fork commit, profile (`rust_ports,rust_purple,rust_bamsort`) and images (copied into the account's registry,
+the same manifests), the same CPUs and memory per process, and the same `-java_compat`. The setup (in a private
+config, not in this repository):
+- A managed EC2 compute environment, on-demand, of instance types with local NVMe disks (c6id, m6id, r6id). Each
+  host's disks are made one RAID 0 at `/scratch` by the launch template's user data, mounted into every task
+  (`aws.batch.volumes`) and used for the task folders (`process.scratch = '/scratch'`).
+- The AWS CLI v2 installed on each host for Nextflow's transfers (`aws.batch.cliPath`), behind a small wrapper
+  that points `LD_LIBRARY_PATH` at the CLI's own libraries: the busybox-based biocontainers lack `libz.so.1`.
+- The Nextflow head as a Batch job, its `.nextflow` folder kept in S3 between runs for `-resume`.
+- The references from the public oncoanalyser downloads, indexes extracted (every file's md5 equal to the copies
+  the Google runs use), and the FASTQs from GIAB's public bucket, md5-checked.
+
+| | Google Batch | AWS Batch |
+|---|---|---|
+| alignment, 12 lanes | 34 min, 5 at a time on n2-standard-64, $6.56 | 26 min, 4 at a time on c6id.16xlarge, about $4.84 |
+| alignment, longest lane (bwa-mem3 + bamsort-rs) | 9.4 min | 6.6 min |
+| REDUX, tumor task | 43 min (21 of REDUX; local SSD and input copies) | 23 min (17.5 of REDUX) |
+| SAGE somatic / ESVEE / VIRUSBREAKEND (run) | 12.2 / 7.3 / 9.9 min | 5.7 / 4.0 / 5.2 min |
+| steps after alignment | 67 min, about $1.90 | 44 min, about $3.10 |
+| whole run | about 101 min and $8.40 | 64 min, $7.97 (EC2, with the Nextflow head) |
+
+The Google alignment ran on n2-standard-64 through the selector trap described in "DNA alignment through
+bamsort-rs"; on n2-highcpu-64 it would cost about $4.90. The Google figures after alignment are from the I/O run
+(previous section).
+
+- **Transfers** (one 9.6 GB file on a c6id.8xlarge): S3 to the local disk 480-565 MB/s with the CLI's default
+  client (32 concurrent requests, 64 MB parts) and 874 MB/s with its CRT client; the local disk to S3 961 and
+  1,374 MB/s. The 24 HG008 FASTQs (193 GB) went from GIAB's bucket into the run's bucket in 320 s, four at a time
+  with md5 checks. The CRT client was not used for the run: it can hold up to about 2 GB per transfer, and
+  Nextflow runs several transfers at once in tasks with as little as 6 GB.
+- **Where AWS spends more:** each task downloads all its inputs before it starts, so the nine steps that read the
+  pair's REDUX BAMs (151 GB) each spend 3.5-5 minutes of a 16-vCPU task copying them (after waiting 3-5 minutes for
+  their instances to start), and Batch's best-fit packing leaves instances partly idle at the end. The steps after alignment finish sooner but cost more than on Google.
+- **Outputs:** 224 of the 236 published files are byte-identical to the Google run's. The other 12: BamTools'
+  partition statistics (the ProcessTime column), LINX's HTML report (its date and random widget ids), and the
+  CIDER, ESVEE prep and TEAL BAMs and their indexes, whose headers are one byte shorter. The only header difference
+  in any BAM is bamsort-rs's `@PG` line, which records its `--memory-mb` (the task's memory less 28 GB: 176128 on
+  Google, where the selector trap gave the alignment 200 GB, and 28672 here). The REDUX BAMs are one byte smaller
+  for that reason. The lane BAMs differ in size by up to 10 kB, because their header shares the first BGZF blocks
+  with the records; their records are the same, as REDUX's outputs and everything after them show.
+- **Found and fixed:** (1) with whole instance families allowed, best-fit packing put the smoke test's two 64-vCPU
+  alignments on one r6id.32xlarge (128 vCPU and 1 TB, $9.68 an hour) instead of two c6id.16xlarge ($3.23 each);
+  the compute environment now lists sizes up to 64 vCPU (memory-optimised up to 16). (2) LINX_VISUALISER with
+  nothing to plot (a 2M read-pair smoke test) leaves `plots/all/` and `plots/reportable/` empty; S3 keeps no empty
+  directories, so the declared output `plots/` was missing. The module now puts a `.keep` file in each empty
+  directory (runs with plots in both folders are unchanged).
+- **Ideas:** stream the BAMs instead of copying them (Mountpoint for Amazon S3, or Nextflow's Fusion); the CRT
+  client with fewer parallel transfers; place the steps that read the same REDUX BAMs on one host.
 
 ## Checking the wiring
 
