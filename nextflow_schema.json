@@ -218,6 +218,12 @@
                     "help_text": "The records equal samtools 1.21 sort followed by MarkDuplicates; the sorted intermediate BAM is not written. The @PG and metrics command line name SortAndMarkDuplicates and STAR's BAM. --rna_sort_markdups_one_step false keeps the two steps.",
                     "fa_icon": "fas fa-cog"
                 },
+                "rna_star_markdups_pipe": {
+                    "type": "boolean",
+                    "description": "With --rna_aligner star and --rna_sort_markdups_one_step, pipe STAR's BAM into markdups-rs SortAndMarkDuplicates in one task (STAR_ALIGN_MARKDUPS, image --rust_rna_align_container), so that STAR's uncompressed BAM is neither written nor moved. The rust_markdups and rust_ports profiles turn it on.",
+                    "help_text": "The output files are those of STAR_ALIGN followed by SORT_MARKDUPLICATES; the command lines record STAR's BAM as Aligned.out.bam.",
+                    "fa_icon": "fas fa-cog"
+                },
                 "driver_gene_panel": {
                     "type": "string",
                     "description": "User defined driver gene panel used in panel resource creation, or for overriding the default file located in ref_data_hmf_data_path",
@@ -270,6 +276,12 @@
                     "type": "string",
                     "default": "hmftools-rust-align:dev",
                     "description": "Container image of the DNA alignment step under --bwamem3_sorter bamsort-rs (bwa-mem3 and bamsort-rs; hmftools rust-docker/align.Dockerfile).",
+                    "fa_icon": "fab fa-docker"
+                },
+                "rust_rna_align_container": {
+                    "type": "string",
+                    "default": "hmftools-rust-rna-align:dev",
+                    "description": "Image of STAR_ALIGN_MARKDUPS (--rna_star_markdups_pipe): STAR as STAR_ALIGN runs it and markdups-rs (hmftools rust-docker/rna-align.Dockerfile).",
                     "fa_icon": "fab fa-docker"
                 },
                 "rust_ports_bin": {

@@ -157,6 +157,7 @@ workflow WGTS {
             params.max_fastq_records,
             params.rna_aligner,
             params.rna_sort_markdups_one_step.toString().toBoolean(),
+            params.rna_star_markdups_pipe.toString().toBoolean(),
         )
 
         ch_align_dna_tumor_out = ch_align_dna_tumor_out.mix(READ_ALIGNMENT_DNA.out.tumor)

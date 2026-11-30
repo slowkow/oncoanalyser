@@ -135,6 +135,7 @@ workflow PANEL_RESOURCE_CREATION {
         params.max_fastq_records,
         params.rna_aligner,
         params.rna_sort_markdups_one_step.toString().toBoolean(),
+        params.rna_star_markdups_pipe.toString().toBoolean(),
     )
 
     // channel: [ meta, [aln, ...], [idx, ...] ]

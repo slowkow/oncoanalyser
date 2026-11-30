@@ -10,6 +10,7 @@ include { GATK4_MARKDUPLICATES } from '../../../modules/local/gatk4/markduplicat
 include { SAMTOOLS_SORT        } from '../../../modules/nf-core/samtools/sort/main'
 include { SORT_MARKDUPLICATES  } from '../../../modules/local/markdups-rs/sortmarkduplicates/main'
 include { STAR_ALIGN           } from '../../../modules/local/star/align/main'
+include { STAR_ALIGN_MARKDUPS  } from '../../../modules/local/star/align_markdups/main'
 include { TARS                 } from '../../../modules/local/tars/main'
 
 workflow READ_ALIGNMENT_RNA {
@@ -32,6 +33,7 @@ workflow READ_ALIGNMENT_RNA {
     max_fastq_records    // numeric: [optional]  max number of FASTQ records per split (bwa-mem3)
     rna_aligner          //  string: [mandatory] 'star' or 'bwa-mem3'
     rna_sort_markdups_one_step // boolean: [mandatory] star: sort and mark duplicates in one step (markdups-rs)
+    rna_star_markdups_pipe     // boolean: [mandatory] star, one step: STAR piped into markdups-rs in one task
 
     main:
     //
@@ -131,6 +133,18 @@ workflow READ_ALIGNMENT_RNA {
                 return [meta_star, rg_lines_sorted, fastq_fwds_sorted, fastq_revs_sorted]
             }
 
+        if (rna_sort_markdups_one_step && rna_star_markdups_pipe) {
+
+            //
+            // MODULE: STAR piped into markdups-rs SortAndMarkDuplicates (NOTE(fork): one task, STAR's BAM not written)
+            //
+            STAR_ALIGN_MARKDUPS(
+                ch_star_inputs,
+                genome_star_index,
+            )
+
+        } else {
+
         // Run process
         STAR_ALIGN(
             ch_star_inputs,
@@ -204,6 +218,8 @@ workflow READ_ALIGNMENT_RNA {
             GATK4_MARKDUPLICATES(
                 ch_markdups_inputs,
             )
+
+        }
 
         }
 
