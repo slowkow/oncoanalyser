@@ -48,7 +48,7 @@ nextflow run slowkow/oncoanalyser -r rust-ports \
 | `--rna_star_markdups_pipe` | `false` (`true` under `rust_markdups` and `rust_ports`) | with the one-step sort and mark: STAR piped into it in one task (STAR_ALIGN_MARKDUPS), so STAR's uncompressed BAM is never written |
 | `--rust_rna_align_container` | `hmftools-rust-rna-align:dev` | the image of STAR_ALIGN_MARKDUPS (STAR as STAR_ALIGN's image has it, and markdups-rs; hmftools `rust-docker/rna-align.Dockerfile`, built with `rust-docker/cloud-build-rna-align.sh`) |
 | `--rust_redux_local_dir` | not set | REDUX: a local folder for copies of its input BAMs and for its temporary files (`-input_copy_dir`, `-tmp_dir`), for a work folder on a bucket mount (section "Reading and writing on Google Batch") |
-| `--publish_lane_alignments` | `false` | publish each lane's BAM and index (`<group>/lane_alignments/`) and `lane_alignments.samplesheet.csv`, a samplesheet that starts a second run from those BAMs: REDUX onwards (section "Two stages") |
+| `--publish_lane_alignments` | `false` | publish each lane's BAM and index (`<group>/lane_alignments/`) and `lane_alignments.samplesheet.csv`, a samplesheet that starts a second run from those BAMs: REDUX onwards (section "Two stages: the alignment on Batch, the rest on one machine") |
 | `--publish_alignments` | `true` | `false` leaves REDUX's BAMs and side files (`alignments/`) out of the output folder: for a rerun whose REDUX tasks come from the `-resume` cache (the pipeline publishes through its `output` block, so a process `publishDir` setting does not stop it) |
 
 Give `--rust_ports_bin` and `--rust_java_compat` on the command line or in a `-params-file`: they are
@@ -966,6 +966,53 @@ bamsort-rs"; on n2-highcpu-64 it would cost about $4.90. The Google figures afte
 - **Ideas:** stream the BAMs instead of copying them (Mountpoint for Amazon S3, or Nextflow's Fusion); the CRT
   client with fewer parallel transfers; place the steps that read the same REDUX BAMs on one host.
 
+### Two stages: the alignment on Batch, the rest on one machine
+
+In the AWS run above, most of the time and money after the alignment go on starting instances and copying the
+REDUX BAMs into each task: the steps after the alignment used about 8.6 CPU-hours (roughly $0.45 of EC2) and cost
+$3.10. A run in two stages avoids that:
+
+1. **The alignment alone** (`--processes_manual alignment --publish_lane_alignments`), one Batch job per lane as
+   before. It publishes each lane's BAM and index under `<group>/lane_alignments/`, and
+   `lane_alignments.samplesheet.csv`, which lists them.
+2. **Everything else, from that samplesheet, on one machine.** The Nextflow head is one Batch job that takes a whole
+   c6id.16xlarge (64 vCPU, 128 GiB, two NVMe disks as one RAID 0), with the local executor and Docker. The tasks run
+   as containers beside the head through the host's Docker socket, so the work folder and Nextflow's copy of the
+   pipeline (`NXF_ASSETS`) are on the NVMe disks, at the same path on the host and in the head's container.
+   Nextflow copies the lane BAMs and the references in once; after that every step reads local files.
+
+The samplesheet now takes several BAMs for one sample, each with its index beside it (`<bam>.bai`). REDUX merges
+them in file-name order, as it does when it follows the alignment in one run, so its output is the same. Batch can
+start stage 2 when stage 1 succeeds (a job dependency), so both are submitted together.
+
+HG008 (2026-12-02), stage 2 from the 12 lane BAMs of the run above, with the same images and settings:
+
+| | one Batch job per step (above) | one machine |
+|---|---|---|
+| REDUX, tumor | 17.5 min (task 23 min: 1.5 waiting for an instance, 5.2 copying) | 12.1 min, after 1.5 min copying in its lane BAMs |
+| from the tumor's REDUX to the last step | 19.7 min | 8.9 min |
+| after the alignment | 44 min, about $3.10, 32 Batch jobs | 23.5 min, about $1.30 (EC2), 1 Batch job |
+| peak memory in use / local disk | per task, as above | 22 of 128 GB (plus the page cache) / 334 GB of 3.8 TB |
+
+The machine had just run the smoke test, so it did not have to start; a new one takes about 3 minutes (about
+$0.15). The tumor's REDUX is probably faster here because its 104 GB of lane BAMs had just been copied in and were
+still in the page cache, and the machine has two NVMe disks where a 16-vCPU instance has one.
+
+- **Outputs:** 231 of the 237 published files are byte-identical to the one-stage run's. The other six differ in
+  BamTools' ProcessTime column (both samples), the run date (ORANGE's `samplingDate`, so also its PDF; LINX's
+  HTML report, which also has random widget ids; MultiQC's report).
+- **Whole run (estimate):** stage 1 as measured above (26 min of alignment, about $4.84), the lanes' server-side
+  copies into the output folder, about 3 minutes for stage 2's instance to start, and 23.5 minutes: about 55
+  minutes and $6.40, against 64 minutes and $7.97. Stage 2 starts only when every lane is aligned (the normal's
+  lanes end 6 minutes after the tumor's); in one run, REDUX starts on the tumor as soon as its lanes are done.
+- **Trade-offs:** a failure in stage 2 repeats all of stage 2 (about 25 minutes, $1.30-1.45), as its work folder is
+  on the machine and goes with it; the aligned lanes are kept. Steps can wait for CPUs: VIRUSBREAKEND (16 CPUs
+  requested, about 5 used) waited 2.7 minutes. Docker caps each task at its memory setting, but the head can hand
+  out more memory than the machine has, as the settings are sized for one task per instance and the measured peaks
+  after the alignment add up to about 25 GB.
+- **Seen in the logs:** htslib warns in REDUX's log that each lane BAM's index is older than the BAM (Nextflow
+  copied the index first). The warning is harmless.
+
 ## Checking the wiring
 
 A stub run (no real tools; checks that every step is connected) from FASTQ input:
@@ -994,7 +1041,7 @@ nextflow run <path to this repo> -profile test_stub,docker,rust_ports -stub \
     --processes_manual redux,sage,esvee --rust_ports_bin ~/rust-ports
 ```
 
-The two stages (section "Two stages"): the alignment alone, publishing the lane BAMs and a samplesheet, then a
+The two stages (section "Two stages: the alignment on Batch, the rest on one machine"): the alignment alone, publishing the lane BAMs and a samplesheet, then a
 run from that samplesheet. With two tumor lanes, REDUX receives both BAMs in file-name order, and the second run
 publishes the same files as one run from FASTQs:
 
