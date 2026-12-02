@@ -1066,6 +1066,47 @@ clusters and their members are the same; in the corrected mode the ids do not de
 mode two more outputs follow the thread count as Java's do: LILAC's (LI6; it keeps 16 CPUs) and SAGE's reads on
 chrM (S24).
 
+#### Before running patients (2026-12-02)
+
+- **Are the tumor and the normal the same person?** A mixed-up samplesheet runs to the end and gives confident
+  results. AMBER already holds the answer: where the normal has no alt read at one of its common SNP sites and the
+  tumor has some, it writes both samples' read counts to `<tumor>.amber.contamination.tsv`. In one person the
+  tumor's alt fraction there stays low (errors, contamination, the odd somatic mutation); loss of heterozygosity
+  cannot add an allele the normal lacks. In two people a quarter or more of those sites are heterozygous or
+  homozygous alt. The run summary counts sites with tumor depth >= 10 and alt fraction >= 0.25 per informative site
+  (normal-heterozygous sites with tumor depth >= 10, from `<tumor>.amber.baf.tsv.gz`), and fails above 1%:
+
+  | pair | disagreeing sites |
+  |---|---|
+  | HG008 tumor and normal, whole genome | 14 of 1,328,439 (0.001%) |
+  | HG008, and a second pair, each with its own normal, 5 Mb of chr6 | 0 of 7,787; 0 of 10,836 |
+  | the same with the normals swapped | 2,605 of 10,790 (24%); 8,323 of 7,654 (109%) |
+
+  The obvious measure, normal-heterozygous sites where the tumor looks homozygous, cannot tell a swap from loss of
+  heterozygosity in a pure tumor: 48% of HG008's sites, one person. AMBER's own contamination estimate reads a swap
+  as 92-100% contamination, so PURPLE fails the sample, but as contamination. The summary also lists PURPLE's,
+  AMBER's and QSEE's QC statuses and checks the sex against the expected one.
+- **The production configuration has its own check.** The configurations patients' runs use are frozen with the
+  fork's commit as a release; HG008 run twice with one (corrected mode, the newest ports image) gave 235 of 237
+  outputs identical (LINX's HTML and MultiQC's report differ by design). Against Java mode on the same lane BAMs 101
+  files differ, the headline results do not: purity, ploidy, copy-number segments, the somatic driver catalog,
+  fusions and structural variants are identical; 10,847 against 10,849 passing somatic variants; one germline driver
+  row. The REDUX BAMs are the same in both modes.
+- **Nothing fetched from the internet at the start of a run.** `nextflow pull` calls GitHub's API (60 anonymous
+  calls an hour per address), Nextflow downloads its plugins (nf-schema, nf-amazon) from its registry at every start,
+  and nf-core pipelines read `nfcore_custom.config` from nf-core/configs' master branch, unpinned. The run's launcher
+  now copies the fork at the commit and the plugins (checked against the registry's SHA-512) into the run's bucket and
+  runs Nextflow with `NXF_OFFLINE=true`; outputs are identical to the earlier runs and `-resume` still finds its
+  tasks. A zip of nf-amazon 3.9.2 lists `classes/META-INF/MANIFEST.MF` twice (one entry).
+- **AWS Batch details found on the way.** When a job is stopped (time limit, cancel), Batch sent SIGTERM three times
+  in 20 seconds, and the job's AWS credentials stopped working about 9 seconds after the first: a job's logs have to
+  be uploaded first, and every few minutes before. Batch fills a job with the largest instance type when the price
+  per vCPU is the same, so a 2-vCPU Nextflow head ran alone on a 64-vCPU machine (head jobs now have their own
+  compute environment of small types). A job that can never start (it asks for more than the compute environment
+  has) waits at the head of the queue for ever and holds up the jobs behind it; the queue's job state time limits
+  cancel it (`MISCONFIGURATION:COMPUTE_ENVIRONMENT_MAX_RESOURCE` after 10 minutes in the test), and
+  `MISCONFIGURATION:SERVICE_ROLE_PERMISSIONS` is refused as "Invalid job reason".
+
 ## Checking the wiring
 
 A stub run (no real tools; checks that every step is connected) from FASTQ input:
