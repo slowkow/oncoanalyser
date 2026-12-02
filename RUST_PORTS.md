@@ -1013,6 +1013,59 @@ still in the page cache, and the machine has two NVMe disks where a 16-vCPU inst
 - **Seen in the logs:** htslib warns in REDUX's log that each lane BAM's index is older than the BAM (Nextflow
   copied the index first). The warning is harmless.
 
+#### Making runs predictable (2026-12-02)
+
+The two-stage run's own configs (kept outside this repository, as they name the account) were then changed so that a
+run cannot cost more than a known amount when it hangs, retries only where a second attempt can succeed, and gives
+the same output on machines of any size. The changes, and what they measured on HG008:
+
+- **CPUs on the one machine follow use.** The per-step requests were sized for one task per Batch instance (16 CPUs
+  for steps that used 1-5), so the steps after REDUX waited for each other. Each step now asks for about what it
+  used; the steps that start together after REDUX add up to the machine's 64 CPUs, with the most for the chains that
+  end the run (SAGE somatic, VIRUSBREAKEND). Memory is about twice each step's measured peak and doubles on a retry;
+  the requests at any one time stay under the machine's memory, which the old settings exceeded. One Nextflow detail
+  decides which setting counts: a `withName` pattern keeps the place where it first appears in the merged
+  configuration and the later one wins, so a run config's `withName: 'LINX_.*'` loses to the Rust profile's
+  `'LINX_SOMATIC|LINX_GERMLINE'` (upstream's `hmf_containers.config` defines `'LINX_.*'` first).
+- **REDUX with more workers and the same output.** REDUX splits the genome into 2 x threads partitions and does not
+  match duplicates across a partition boundary, so its output follows the thread count, as Java's does. redux-rs
+  `-partition_threads n` splits as n threads would, whatever `-threads` is (at most one worker per partition). With
+  `-threads 32 -partition_threads 16` the tumor's REDUX took 8.4 minutes instead of 12.1, and both REDUX BAMs were
+  byte-identical to the 16-thread run's.
+- **Retries that can succeed:** one, after exit 137 (killed, as for memory, which doubles) or no exit status (the
+  instance or the container start failed). The earlier setting retried four exit codes three times at the same
+  memory.
+- **Time limits that cap a stuck run:** each lane's alignment 1 hour plus 1 minute per GB of gzipped FASTQ (HG008's
+  16-19 GB lanes take 5-7 minutes), other steps 4 hours, stage 2's Batch job 1 hour plus 0.5 minute per GB of lane
+  BAMs (2.2 hours for HG008, at most about $7).
+- **Pinned versions:** every image by digest; the images not built here (GRIDSS for VIRUSBREAKEND, LINXREPORT,
+  MultiQC, the Nextflow head) copied into the private registry with the same digests; the host's AMI fixed.
+- **Images downloaded before they are needed.** On a new machine VIRUSBREAKEND's image took 2.5 minutes to download
+  when the step started, on the path that ends the run. Stage 2 now pulls REDUX's image first, waits until REDUX
+  runs (pulls that unpack onto the root volume held up the REDUX containers' start by 1-2 minutes), and then pulls
+  the rest while REDUX runs. VIRUSBREAKEND, LINXREPORT and MultiQC then started within 1-3 seconds.
+- **A check before anything is billed:** the samplesheet's inputs and their indexes, every image, the references,
+  the queue, and the account's free vCPUs (shared with another project).
+- **A standard check:** stage 2 of HG008 from its saved lane BAMs, with pinned images, compared file by file (md5)
+  with a baseline run, about 25 minutes and $1.30. HTML reports and MultiQC are expected to differ (dates, random
+  ids). BamTools' partition_stats ends with the time each partition took (Java, and the port with `-java_compat`):
+  the port's corrected mode now writes 0 there (BT21), and the check reads the file without that column. ORANGE
+  writes the run's date as the sampling date unless given `-sampling_date`; the check gives it one.
+
+| HG008 stage 2 | before (one machine, earlier settings) | after |
+|---|---|---|
+| tumor REDUX | 12.1 min, 16 threads | 8.4 min, 32 workers on the 16-thread split |
+| first REDUX to last step | 22.4 min | 17.3 min |
+| stage 2 job | 23.5 min on a machine already running | 21.5 min, after 3.4 min for a new machine; $1.28 |
+| outputs | 231 of 237 as the one-job-per-step run | 235 of 237 as the first run with these settings (the other two: LINX's HTML and MultiQC's report) |
+
+Against the one-job-per-step run of 2026-11-30 the outputs differ in one more way, explained by PURPLE's Java mode
+(PU1, used for this comparison with `-java_compat`): its kataegis cluster ids start after 2 x threads ids, and
+PURPLE now has 4 CPUs instead of 8, so 98 records carry, for example, `KT=FWD_9` instead of `KT=FWD_17`. The
+clusters and their members are the same; in the corrected mode the ids do not depend on the thread count. In Java
+mode two more outputs follow the thread count as Java's do: LILAC's (LI6; it keeps 16 CPUs) and SAGE's reads on
+chrM (S24).
+
 ## Checking the wiring
 
 A stub run (no real tools; checks that every step is connected) from FASTQ input:
