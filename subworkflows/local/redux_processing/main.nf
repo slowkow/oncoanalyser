@@ -37,8 +37,8 @@ workflow REDUX_PROCESSING {
         .map { meta, alns, idxs ->
             return [
                 meta,
-                Utils.hasExistingInput(meta, Constants.INPUT.ALN_DNA_TUMOR) ? [Utils.getInput(meta, Constants.INPUT.ALN_DNA_TUMOR)] : alns,
-                Utils.hasExistingInput(meta, Constants.INPUT.IDX_DNA_TUMOR) ? [Utils.getInput(meta, Constants.INPUT.IDX_DNA_TUMOR)] : idxs,
+                Utils.hasExistingInput(meta, Constants.INPUT.ALN_DNA_TUMOR) ? Utils.getInputList(meta, Constants.INPUT.ALN_DNA_TUMOR) : alns,
+                Utils.hasExistingInput(meta, Constants.INPUT.IDX_DNA_TUMOR) ? Utils.getInputList(meta, Constants.INPUT.IDX_DNA_TUMOR) : idxs,
             ]
         }
         .branch { meta, alns, idxs ->
@@ -52,8 +52,8 @@ workflow REDUX_PROCESSING {
         .map { meta, alns, idxs ->
             return [
                 meta,
-                Utils.hasExistingInput(meta, Constants.INPUT.ALN_DNA_NORMAL) ? [Utils.getInput(meta, Constants.INPUT.ALN_DNA_NORMAL)] : alns,
-                Utils.hasExistingInput(meta, Constants.INPUT.IDX_DNA_NORMAL) ? [Utils.getInput(meta, Constants.INPUT.IDX_DNA_NORMAL)] : idxs,
+                Utils.hasExistingInput(meta, Constants.INPUT.ALN_DNA_NORMAL) ? Utils.getInputList(meta, Constants.INPUT.ALN_DNA_NORMAL) : alns,
+                Utils.hasExistingInput(meta, Constants.INPUT.IDX_DNA_NORMAL) ? Utils.getInputList(meta, Constants.INPUT.IDX_DNA_NORMAL) : idxs,
             ]
         }
         .branch { meta, alns, idxs ->
@@ -67,8 +67,8 @@ workflow REDUX_PROCESSING {
         .map { meta, alns, idxs ->
             return [
                 meta,
-                Utils.hasExistingInput(meta, Constants.INPUT.ALN_DNA_DONOR) ? [Utils.getInput(meta, Constants.INPUT.ALN_DNA_DONOR)] : alns,
-                Utils.hasExistingInput(meta, Constants.INPUT.IDX_DNA_DONOR) ? [Utils.getInput(meta, Constants.INPUT.IDX_DNA_DONOR)] : idxs,
+                Utils.hasExistingInput(meta, Constants.INPUT.ALN_DNA_DONOR) ? Utils.getInputList(meta, Constants.INPUT.ALN_DNA_DONOR) : alns,
+                Utils.hasExistingInput(meta, Constants.INPUT.IDX_DNA_DONOR) ? Utils.getInputList(meta, Constants.INPUT.IDX_DNA_DONOR) : idxs,
             ]
         }
         .branch { meta, alns, idxs ->
@@ -82,8 +82,8 @@ workflow REDUX_PROCESSING {
         .map { meta, alns, idxs ->
             return [
                 meta,
-                Utils.hasExistingInput(meta, Constants.INPUT.ALN_RNA_TUMOR) ? [Utils.getInput(meta, Constants.INPUT.ALN_RNA_TUMOR)] : alns,
-                Utils.hasExistingInput(meta, Constants.INPUT.IDX_RNA_TUMOR) ? [Utils.getInput(meta, Constants.INPUT.IDX_RNA_TUMOR)] : idxs,
+                Utils.hasExistingInput(meta, Constants.INPUT.ALN_RNA_TUMOR) ? Utils.getInputList(meta, Constants.INPUT.ALN_RNA_TUMOR) : alns,
+                Utils.hasExistingInput(meta, Constants.INPUT.IDX_RNA_TUMOR) ? Utils.getInputList(meta, Constants.INPUT.IDX_RNA_TUMOR) : idxs,
             ]
         }
         .branch { meta, alns, idxs ->

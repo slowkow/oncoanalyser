@@ -154,8 +154,9 @@ class Utils {
                         }
                     }
 
-                    // Filetype uniqueness
-                    if (meta_sample.containsKey(filetype_enum) && filetype_enum != Constants.FileType.FASTQ) {
+                    // Filetype uniqueness. This fork: a sample may have several BAMs, e.g. one per lane from an
+                    // alignment-only run (--publish_lane_alignments); REDUX merges them
+                    if (meta_sample.containsKey(filetype_enum) && filetype_enum != Constants.FileType.FASTQ && filetype_enum != Constants.FileType.BAM) {
                         log.error "got duplicate file for ${group_id} ${sample_type_enum}/${sequence_type_enum}: ${filetype_enum}"
                         Nextflow.exit(1)
                     }
@@ -199,6 +200,11 @@ class Utils {
                         }
 
                         meta_sample[filetype_enum][fastq_key] = ['fwd': Utils.getFileObject(fwd), 'rev': Utils.getFileObject(rev), 'rg_fields': rg_fields]
+
+                    } else if (filetype_enum == Constants.FileType.BAM && meta_sample.containsKey(filetype_enum)) {
+
+                        // A second or later BAM for this sample: keep them as a list (one BAM stays a file, as upstream)
+                        meta_sample[filetype_enum] = [meta_sample[filetype_enum]].flatten() + [Utils.getFileObject(it.filepath)]
 
                     } else {
 
@@ -356,6 +362,25 @@ class Utils {
                             def d = getReduxDirAlignment(sample_id, meta_sample[key])
                             aln = d[0]
                         } else {
+                            return
+                        }
+
+                        // Several BAMs for one sample (see above): each needs its index beside it, as <bam>.bai
+                        if (aln instanceof List) {
+                            def (sample_type, sequence_type) = sample_key
+                            if (meta_sample.containsKey(Constants.FileType.IDX)) {
+                                log.error "got an index row for ${meta.group_id} ${sample_type}/${sequence_type}, which has several BAMs: " +
+                                    "put each index beside its BAM (<bam>.bai) instead"
+                                Nextflow.exit(1)
+                            }
+                            meta_sample[Constants.FileType.IDX] = aln.collect { a ->
+                                def index_fp = nextflow.Nextflow.file("${a.toUriString()}.bai")
+                                if (! a.name.endsWith('.bam') || ! index_fp.exists()) {
+                                    log.error "no index found for ${meta.group_id} ${sample_type}/${sequence_type}: ${a.toUriString()}"
+                                    Nextflow.exit(1)
+                                }
+                                return index_fp
+                            }
                             return
                         }
 
@@ -973,6 +998,13 @@ class Utils {
             }
         }
         return result
+    }
+
+    // An alignment input or its index as a list, in file-name order: one file, or several BAMs from the samplesheet (one
+    // per lane). REDUX merges lane BAMs in the order given, and the alignment route sorts them by name too, so either
+    // route gives REDUX the same order.
+    public static getInputList(meta, key) {
+        return [getInput(meta, key)].flatten().sort { a, b -> a.name <=> b.name }
     }
 
     public static hasExistingInput(meta, key) {

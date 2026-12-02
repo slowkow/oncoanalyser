@@ -48,6 +48,7 @@ nextflow run slowkow/oncoanalyser -r rust-ports \
 | `--rna_star_markdups_pipe` | `false` (`true` under `rust_markdups` and `rust_ports`) | with the one-step sort and mark: STAR piped into it in one task (STAR_ALIGN_MARKDUPS), so STAR's uncompressed BAM is never written |
 | `--rust_rna_align_container` | `hmftools-rust-rna-align:dev` | the image of STAR_ALIGN_MARKDUPS (STAR as STAR_ALIGN's image has it, and markdups-rs; hmftools `rust-docker/rna-align.Dockerfile`, built with `rust-docker/cloud-build-rna-align.sh`) |
 | `--rust_redux_local_dir` | not set | REDUX: a local folder for copies of its input BAMs and for its temporary files (`-input_copy_dir`, `-tmp_dir`), for a work folder on a bucket mount (section "Reading and writing on Google Batch") |
+| `--publish_lane_alignments` | `false` | publish each lane's BAM and index (`<group>/lane_alignments/`) and `lane_alignments.samplesheet.csv`, a samplesheet that starts a second run from those BAMs: REDUX onwards (section "Two stages") |
 | `--publish_alignments` | `true` | `false` leaves REDUX's BAMs and side files (`alignments/`) out of the output folder: for a rerun whose REDUX tasks come from the `-resume` cache (the pipeline publishes through its `output` block, so a process `publishDir` setting does not stop it) |
 
 Give `--rust_ports_bin` and `--rust_java_compat` on the command line or in a `-params-file`: they are
@@ -991,6 +992,17 @@ for s in tumor normal; do : > temp/subject_a.$s.bam; : > temp/subject_a.$s.bam.b
 nextflow run <path to this repo> -profile test_stub,docker,rust_ports -stub \
     --input <path to this repo>/tests/rust_ports/bam.stub.csv --outdir out \
     --processes_manual redux,sage,esvee --rust_ports_bin ~/rust-ports
+```
+
+The two stages (section "Two stages"): the alignment alone, publishing the lane BAMs and a samplesheet, then a
+run from that samplesheet. With two tumor lanes, REDUX receives both BAMs in file-name order, and the second run
+publishes the same files as one run from FASTQs:
+
+```bash
+nextflow run <path to this repo> -profile test_stub,rust_ports -stub \
+    --input <FASTQ samplesheet> --outdir out1 --processes_manual alignment --publish_lane_alignments
+nextflow run <path to this repo> -profile test_stub,rust_ports -stub \
+    --input out1/lane_alignments.samplesheet.csv --outdir out2
 ```
 
 A stub run checks the wiring only; it does not run the tools' commands.

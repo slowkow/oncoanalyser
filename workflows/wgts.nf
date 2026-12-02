@@ -97,6 +97,8 @@ workflow WGTS {
     ch_align_rna_tumor_out = channel.empty()
     // channel: [ meta, markdups_dir ]
     ch_align_rna_dir_out = channel.empty()
+    // channel: [ filepath, file ] (--publish_lane_alignments)
+    ch_lane_publish = channel.empty()
 
     if (run_config.stages.alignment) {
 
@@ -159,6 +161,24 @@ workflow WGTS {
             params.rna_sort_markdups_one_step.toString().toBoolean(),
             params.rna_star_markdups_pipe.toString().toBoolean(),
         )
+
+        // This fork: lane BAMs and a samplesheet that starts a later run from them (--publish_lane_alignments)
+        if (params.publish_lane_alignments.toString().toBoolean()) {
+            ch_lane_results = channel.topic('bwamem3_align_dna_bam')
+                .map { meta_bwamem3, aln, idx -> [meta_bwamem3.key, meta_bwamem3, aln, idx] }
+                .combine(ch_inputs.map { meta -> [meta.group_id, meta.subject_id] }, by: 0)
+                .multiMap { group_id, meta_bwamem3, aln, idx, subject_id ->
+                    def dir = "${group_id}/lane_alignments"
+                    files: [["${dir}/${aln.name}", aln], ["${dir}/${idx.name}", idx]]
+                    rows: [group_id, subject_id, meta_bwamem3.sample_id, meta_bwamem3.sample_type, 'dna', '', 'bam',
+                           "${params.outdir.toString().replaceAll('/+$', '')}/${dir}/${aln.name}"].join(',')
+                }
+            ch_lane_sheet = ch_lane_results.rows
+                .collectFile(name: 'lane_alignments.samplesheet.csv', newLine: true, sort: true,
+                             seed: 'group_id,subject_id,sample_id,sample_type,sequence_type,info,filetype,filepath')
+                .map { f -> ['lane_alignments.samplesheet.csv', f] }
+            ch_lane_publish = ch_lane_publish.mix(ch_lane_results.files.flatMap { pairs -> pairs }, ch_lane_sheet)
+        }
 
         ch_align_dna_tumor_out = ch_align_dna_tumor_out.mix(READ_ALIGNMENT_DNA.out.tumor)
         ch_align_dna_normal_out = ch_align_dna_normal_out.mix(READ_ALIGNMENT_DNA.out.normal)
@@ -963,7 +983,7 @@ workflow WGTS {
     PREPARE_OUTPUTS_WGTS()
 
     emit:
-    results = PREPARE_OUTPUTS_WGTS.out.results
+    results = PREPARE_OUTPUTS_WGTS.out.results.mix(ch_lane_publish)
 }
 
 /*

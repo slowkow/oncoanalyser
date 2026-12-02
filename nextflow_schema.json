@@ -296,6 +296,12 @@
                     "description": "Folder on the host with the Rust ports and their sage, redux, esvee, amber and cobalt commands. When set, these steps run on the host without a container, while the other steps keep theirs.",
                     "fa_icon": "fas fa-folder-open"
                 },
+                "publish_lane_alignments": {
+                    "type": "boolean",
+                    "description": "Publish each lane's BAM and index (<group>/lane_alignments/) and lane_alignments.samplesheet.csv, which starts a later run from those BAMs (REDUX onwards).",
+                    "help_text": "For a two-stage run: an alignment-only run (--processes_manual alignment), then a run from the published lane BAMs on one machine. REDUX merges a sample's BAMs in file-name order, as when it follows the alignment in one run.",
+                    "fa_icon": "fas fa-file-export"
+                },
                 "publish_alignments": {
                     "type": "boolean",
                     "default": true,
