@@ -34,7 +34,7 @@ nextflow run slowkow/oncoanalyser -r rust-ports \
 |---|---|
 | `rust_ports` | SAGE, REDUX, ESVEE, AMBER, COBALT, BamTools, TEAL, LILAC, CIDER, PAVE, PURPLE (with its plots), LINX (LINX_SOMATIC, LINX_GERMLINE, LINX_VISUALISER), SIGS, Virus Interpreter, PEACH, CHORD, NEO (NEO_FINDER, NEO_SCORER), CUPPA, qsee, ORANGE, ISOFOX (ISOFOX_QUANTIFICATION, NEO_ANNOTATE_FUSIONS) and GATK's MarkDuplicates (GATK4_MARKDUPLICATES, the STAR RNA route) all run as Rust ports, and the DNA alignment's sort is bamsort-rs (`rust_bamsort`) |
 | `rust_sage`, `rust_redux`, `rust_esvee`, `rust_amber`, `rust_cobalt`, `rust_bamtools`, `rust_teal`, `rust_lilac`, `rust_cider`, `rust_pave`, `rust_purple`, `rust_linx`, `rust_sigs`, `rust_virusinterpreter`, `rust_peach`, `rust_chord`, `rust_neo`, `rust_cuppa`, `rust_qsee`, `rust_orange`, `rust_isofox`, `rust_markdups` | one tool as a Rust port, the others in Java; combine as needed |
-| `rust_bamsort` | DNA alignment as `bwa-mem3 mem --bam=0 ... \| bamsort-rs` (bwa-mem3 0.18.0) in place of `bwa-mem3 ... \| sambamba view \| sambamba sort` (bwa-mem3 0.15.0); section "DNA alignment through bamsort-rs" |
+| `rust_bamsort` | DNA alignment as `bwa-mem3 mem --bam=0 ... \| bamsort-rs` (bwa-mem3 0.19.0) in place of `bwa-mem3 ... \| sambamba view \| sambamba sort` (bwa-mem3 0.15.0); section "DNA alignment through bamsort-rs" |
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -811,7 +811,7 @@ one whole-genome lane that task took 680 s where bwa-mem3 alone took 324 s: `sam
 core and holds bwa-mem3 back, and the sort's merge adds about two minutes at the end (hmftools `bamsort-rs/REPORT.md`).
 Under `rust_bamsort` (part of `rust_ports`), bwa-mem3 writes uncompressed BAM (`--bam=0`), and **bamsort-rs** sorts
 it in memory while bwa-mem3 runs, then writes the sorted BAM and its index. The task runs in the alignment image
-(`--rust_align_container`): bioconda's bwa-mem3 **0.18.0** and a static bamsort-rs, no sambamba. bamsort-rs keeps
+(`--rust_align_container`): bioconda's bwa-mem3 **0.19.0** (0.18.0 until 2026-12-23) and a static bamsort-rs, no sambamba. bamsort-rs keeps
 sorted runs in memory up to the task's memory less 28 GB and puts the rest in the task folder.
 
 bwa-mem3 0.15.1 to 0.18.0 change no default output (their release notes), and bioconda's builds since 0.15.1 are
@@ -825,7 +825,25 @@ compiled with `-O3` and full LTO (0.15.0's with `-O2`). On one lane, on one 64-v
 The two sorted BAMs hold the same 182.5 million records in the same order. bwa-mem3 peaked at 19.3 GB and
 bamsort-rs at 18.3 GB, so the task fits a 64 GB machine, which costs 26% less per hour than n2-standard-64.
 
-**The whole HG008 pair from FASTQ** (2026-11-29; `rust_ports,rust_purple,rust_bamsort`; every step after the
+**bwa-mem3 0.19.0** (2026-12-23) replaces 0.18.0 in the alignment image. The whole HG008 pair from FASTQ in two stages on
+AWS (c6id.16xlarge, 64 vCPUs, four lanes at a time), against the AWS run of 2026-11-30:
+
+| Alignment, 12 lanes | bwa-mem3 0.18.0 | bwa-mem3 0.19.0 |
+|---|---|---|
+| Task time, per lane | 4.8-6.6 min | 4.0-5.6 min |
+| Task time, all lanes | 4,108 s | 3,472 s |
+| CPU time | 61.1 h | 48.6 h |
+| Peak memory of a task | 43.6 GB | 44.8 GB |
+
+- **Lane BAMs:** all 2,544,082,099 records of the 12 lanes are the same, in the same order (`bamsort-rs compare`); the
+  headers differ only in the version on bwa-mem3's `@PG` line.
+- **Everything after the alignment** (Java mode, the pinned images of the standard HG008 check, the lanes given in the
+  baseline's order): 230 of 237 outputs are byte-identical. Five BAMs (ESVEE's prep BAMs, TEAL's telomere BAMs, CIDER's
+  BAM) hold the same records and carry the new version in their headers, and the LINX HTML and MultiQC reports differ on every
+  run. The REDUX BAMs were not kept; their indexes are byte-identical and their md5s differ, as the header line makes them.
+- The standard HG008 check starts from stored lane BAMs that 0.18.0 made, so its baseline stays as it is.
+
+**The whole HG008 pair from FASTQ, bwa-mem3 0.18.0** (2026-11-29; `rust_ports,rust_purple,rust_bamsort`; every step after the
 alignment on the same images and options as HG008 rerun 18, so that the differences come from the alignment):
 
 | | first run (2026-11-26): bwa-mem3 0.15.0 \| sambamba | this run: bwa-mem3 0.18.0 \| bamsort-rs |
